@@ -1,15 +1,20 @@
 --- stock/policyman/carrier_policy.xml
 +++ patched/policyman/carrier_policy.xml
-@@ -34,6 +34,8 @@
-         <exclude> 10 25 41 </exclude>
-       </lte_bands>
+@@ -30,10 +30,10 @@
+     <!-- Define an RF band list for roaming -->
+     <rf_band_list name="rf_bands_roam">
+       <gw_bands  base="hardware" />
+-      <lte_bands base="hardware">
+-        <exclude> 10 25 41 </exclude>
+-      </lte_bands>
++      <lte_bands base="hardware" />
        <tds_bands base="hardware" />
 +      <nr5g_sa_bands base="hardware" />
 +      <nr5g_nsa_bands base="hardware" />
      </rf_band_list>
  
      <define_fullrat_config>
-@@ -99,7 +101,7 @@
+@@ -99,7 +99,7 @@
        <true />
        <then>
          <rat_capability base="none">
@@ -58,3 +63,13 @@
      </rf_band_list>
  
      <!-- SHARP
+--- stock/policyman/hardware_band_filtering.xml
++++ patched/policyman/hardware_band_filtering.xml
+@@ -10,6 +10,6 @@
+   <gw_bands> 0-63 </gw_bands>
+   <tds_bands> 0-63 </tds_bands>
+   <lte_bands> 0-255 </lte_bands>
+-  <nr5g_sa_bands> 0-75 77-255 </nr5g_sa_bands>
++  <nr5g_sa_bands> 0-255 </nr5g_sa_bands>
+   <nr5g_nsa_bands> 0-511 </nr5g_nsa_bands>  
+ </hw_bands_filter>

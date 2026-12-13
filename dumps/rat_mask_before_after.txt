@@ -40,13 +40,25 @@
   0x0200: 00700000000000000000000000000000
   0x0240: 00040002000200000000000000000000
 
+## AFTER STAGE 2 (Also patched hardware_band_filtering.xml + removed LTE B42 roaming exclude)
+/policyman/persisted_items/current_mcc : cc010000 (MCC 460)
+
+/policyman/persisted_items/rat_mask (key fields post-reboot):
+  0x0010: df181f08e0030000...                # Active LTE bands @ 0x0010 = 0x000003e0081f18df (B42 bit 41 = ON)
+  0x0038: 28120000                           # Active RAT mask  @ 0x0038 = 0x00001228 (5G bit 0x1000 = ON)
+  0x0079: 70                                 # Active NR5G SA   bands  = 0x70 (n77, n78, n79)
+  0x00f9: 70                                 # Active NR5G NSA  bands  = 0x70 (n77, n78, n79)
+
 ## Bitmask Decoding Notes
 - RAT mask (uint32 LE at rat_mask+0x38):
     0x00000228 -> GSM + WCDMA + LTE
     0x00001228 -> GSM + WCDMA + LTE + NR5G (bit 0x1000)
+- LTE band mask (uint64 LE at rat_mask+0x10, 0-indexed: bit N = Band N+1):
+    0x000001e0081f18df -> stock roaming mask (bit 41 = 0, Band 42 excluded)
+    0x000003e0081f18df -> unlocked roaming mask (bit 41 = 1, Band 42 enabled)
 - NR5G band mask (0-indexed bitmask, byte 9 covers bits 72..79 = n73..n80):
     bit 76 (0x10) = n77
     bit 77 (0x20) = n78
     bit 78 (0x40) = n79
-    0x60 = n78 + n79 (n77 is excluded from SA by stock hardware_band_filtering.xml)
-    0x70 = n77 + n78 + n79
+    0x60 = n78 + n79 (n77 excluded from SA by stock hardware_band_filtering.xml)
+    0x70 = n77 + n78 + n79 (full QD95 Sub-6 SA + NSA)

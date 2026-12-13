@@ -30,9 +30,7 @@
     <!-- Define an RF band list for roaming -->
     <rf_band_list name="rf_bands_roam">
       <gw_bands  base="hardware" />
-      <lte_bands base="hardware">
-        <exclude> 10 25 41 </exclude>
-      </lte_bands>
+      <lte_bands base="hardware" />
       <tds_bands base="hardware" />
       <nr5g_sa_bands base="hardware" />
       <nr5g_nsa_bands base="hardware" />

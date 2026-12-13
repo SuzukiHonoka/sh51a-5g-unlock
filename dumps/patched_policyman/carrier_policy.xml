@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<policy name        = "generic"
+        policy_ver  = "1.0.1"
+>
+
+  <initial>
+
+    <!-- List of Japan MCC(s) -->
+    <mcc_list name="japan_mccs"> 440 441 </mcc_list>
+
+    <mcc_list name="test_mccs"> 001 002 003 004 005 006 007 008 009 010 011 012 022 </mcc_list>
+
+    <!-- Define an RF band list hardware -->
+    <rf_band_list name="rf_bands_hardware">
+      <gw_bands  base="hardware" />
+      <lte_bands base="hardware" />
+      <tds_bands base="hardware" />
+    </rf_band_list>
+
+    <!-- Define an RF band list for home -->
+    <rf_band_list name="rf_bands_home">
+      <gw_bands  base="hardware" />
+      <lte_bands base="hardware">
+        <exclude> 38 39 </exclude>
+      </lte_bands>
+      <tds_bands base="hardware" />
+    </rf_band_list>
+
+    <!-- Define an RF band list for roaming -->
+    <rf_band_list name="rf_bands_roam">
+      <gw_bands  base="hardware" />
+      <lte_bands base="hardware">
+        <exclude> 10 25 41 </exclude>
+      </lte_bands>
+      <tds_bands base="hardware" />
+      <nr5g_sa_bands base="hardware" />
+      <nr5g_nsa_bands base="hardware" />
+    </rf_band_list>
+
+    <define_fullrat_config>
+      <rat_capability base="none">
+        <include> G W L 5G </include>
+      </rat_capability>
+      <rf_bands list="rf_bands_hardware" />
+    </define_fullrat_config>
+
+    <!-- On first boot, set bands to all bands -->
+    <rf_bands_if list="rf_bands_hardware" />
+
+    <rat_capability_if base="none">
+      <include> G W L 5G </include>
+    </rat_capability_if>
+
+    <!-- UE mode is always NORMAL -->
+    <ue_mode> NORMAL </ue_mode>
+
+    <feature single_sim="normal"> dualmmode </feature>
+
+  </initial>
+
+
+  <!-- If not ONLINE or no location info, do nothing.
+  -->
+  <if>
+    <any_of>
+      <not> <phone_operating_mode> ONLINE </phone_operating_mode> </not>
+      <not> <have_location /> </not>
+    </any_of>
+    <then>
+      <stop/>
+    </then>
+  </if>
+
+  <!-- Beyond this point, the device is ONLINE and has a location. -->
+  <svc_mode> FULL </svc_mode>
+
+  <!-- Set config based on location. Japan/Test/Roam -->
+  <select>
+    <case>
+      <location_mcc_in list="japan_mccs" />
+      <then>
+        <rat_capability base="none">
+          <include> G W L 5G </include>
+        </rat_capability>
+        <rf_bands list="rf_bands_home" />
+      </then>
+    </case>
+
+    <case>
+      <location_mcc_in list="test_mccs" />
+      <then>
+        <rat_capability base="none">
+          <include> G W L 5G </include>
+        </rat_capability>
+        <rf_bands list="rf_bands_hardware" />
+      </then>
+    </case>
+
+    <case>
+      <true />
+      <then>
+        <rat_capability base="none">
+          <include> G W L 5G </include>
+        </rat_capability>
+        <rf_bands list="rf_bands_roam" />
+      </then>
+    </case>
+  </select>
+
+</policy>

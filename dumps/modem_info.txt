@@ -1,0 +1,56 @@
+# SH-51A (AQUOS R5G, build S3290 / 03.00.06) Modem Firmware & Configuration Summary
+# Sanitized for public release (no device serials, IMEI, IMSI, ICCID, or unique EFS blobs).
+
+## Firmware Build IDs (/vendor/firmware_mnt/verinfo/ver_info.txt)
+Meta_Build_ID : SM8250_SDX55.LA_TN.2-0_2-0.r1-00168-STD.PROD-3
+Time_Stamp    : 2023-03-29 01:55:47
+modem_sdx55m  : MPSS.HI.2.0.c3-00302.1-SDX55_RMTEFS_PACK-1.535994.1.556994.2
+apps_sdx55m   : TN.HF.1.1.c1-00011-SDX55ACTMAAAZA-1
+boot_sdx55m   : BOOT.SBL.4.1-00208-SDX55MAAAAANAZB-4
+tz_sdx55m     : TZ.FU.5.9-00110-SDX55AAAAANAZT-1
+aop_sdx55m    : AOP.HO.2.0.2-00093-SDX55AAAAANAZO-1
+apps          : LA.UM.9.12.r1-08600-SMxx50.0-1
+qssi          : LA.QSSI.11.0.r1-06600-qssi.0-1
+
+## Android Build Fingerprint
+DOCOMO/SH-51A/SH-51A:12/S3290/03.00.06:user/release-keys
+ro.odm.build.fingerprint: SHARP/Banagher_QD95/Banagher:11/S3290/03.00.06:user/release-keys
+ro.baseband: mdm
+ro.telephony.default_network: 26 (NR_LTE_GSM_WCDMA)
+
+## Embedded Policy Offsets in /vendor/firmware_mnt/image/sdx55m/qdsp6sw.mbn
+0x15e5f72 : /nv/item_files/mcfg/mcfg_sel_db.xml
+0x15f21ec : /policyman/hardware_band_filtering.xml
+0x15f2500 : /policyman/policies.xml
+0x16801f8 : /policyman/us_fcc_band_restrictions.xml
+0x1680da8 : /policyman/restrictions.xml (policy_ver 4000.5.3)
+0x1681800 : /policyman/generic_band_restrictions.xml
+0x16822a8 : /nv/item_files/modem/lte/rrc/lte_feature_ca.xml
+0x1684078 : /policyman/lte_feature_restrictions.xml
+0x17e7d48 : /policyman/device_config.xml
+0x17e7eb0 : /policyman/carrier_policy.xml (policy_ver 1.0.1)
+
+## Live Modem EFS Inventory (Generic Items Only)
+NV 71 (active MBN banner): ROW
+/nv/item_files/mcfg/mcfg_autoselect_by_uim : 0x05
+/nv/item_files/mcfg/mcfg_sw_muxd_version_* : 7 (KDDI), 8 (ROW), 13 (DCM)
+/nv/item_files/modem/mmode/mode_pref       : 0x0000005c (GWL + NR5G)
+/nv/item_files/modem/mmode/nr_band_pref    : 64 bytes of 0x00 (unconstrained; controlled by policyman)
+/nv/item_files/modem/mmode/nr5g_disable_mode : absent on ROW MBN (0x01 = SA disabled in DCM MBN)
+/nv/item_files/modem/nr5g/RRC/cap_limit_bw : 3 entries -> n77 (0x4d), n78 (0x4e), n79 (0x4f)
+
+## Relevant MBNs in /data/vendor/modem_config/mcfg_sw/
+- generic/APAC/DCM/Commercial/mcfg_sw.mbn
+    /nv/item_files/modem/mmode/nr5g_disable_mode = 0x01 (disables 5G SA)
+    /nv/item_files/modem/mmode/mode_pref         = 0x0000001c
+- generic/China/CU/Commercial/OpenMkt/mcfg_sw.mbn
+    /policyman/carrier_policy.xml -> home_mccs=460, nr5g_sa_bands=[n1,n78], nr5g_nsa_bands=[n78]
+    /nv/item_files/modem/mmode/mode_pref = 0x0000005c
+- generic/common/ROW/Commercial/mcfg_sw.mbn
+    Does not overwrite /policyman/carrier_policy.xml or /policyman/restrictions.xml
+
+## RIL MBN Auto-Switching Status
+- persist.vendor.radio.sw_mbn_update : unset
+- persist.vendor.radio.hw_mbn_update : unset
+- persist.vendor.radio.start_ota_daemon : unset
+- qcril.db MBN tables (qcril_sw_mbn_*) : 0 rows

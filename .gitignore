@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+efs_backup/
+private_efs_partitions/
+*.bin
+*.db
+.DS_Store

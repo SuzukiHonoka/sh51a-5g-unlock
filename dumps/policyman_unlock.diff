@@ -1,0 +1,60 @@
+--- stock/policyman/carrier_policy.xml
++++ patched/policyman/carrier_policy.xml
+@@ -34,6 +34,8 @@
+         <exclude> 10 25 41 </exclude>
+       </lte_bands>
+       <tds_bands base="hardware" />
++      <nr5g_sa_bands base="hardware" />
++      <nr5g_nsa_bands base="hardware" />
+     </rf_band_list>
+ 
+     <define_fullrat_config>
+@@ -99,7 +101,7 @@
+       <true />
+       <then>
+         <rat_capability base="none">
+-          <include> G W L </include>
++          <include> G W L 5G </include>
+         </rat_capability>
+         <rf_bands list="rf_bands_roam" />
+       </then>
+--- stock/policyman/restrictions.xml
++++ patched/policyman/restrictions.xml
+@@ -16,7 +16,7 @@
+       <gw_bands  base="current" />
+       <lte_bands base="current" />
+       <tds_bands base="none" />
+-      <nr5g_sa_bands base="none" />
++      <nr5g_sa_bands base="current" />
+       <nr5g_nsa_bands base="current" />
+     </rf_band_list>
+ 
+@@ -24,7 +24,7 @@
+       <gw_bands  base="current" />
+       <lte_bands base="current" />
+       <tds_bands base="none" />
+-      <nr5g_sa_bands base="none" />
++      <nr5g_sa_bands base="current" />
+       <nr5g_nsa_bands base="current" />
+     </rf_band_list>
+ 
+@@ -32,7 +32,7 @@
+       <gw_bands  base="current" />
+       <lte_bands base="current" />
+       <tds_bands base="none" />
+-      <nr5g_sa_bands base="none" />
++      <nr5g_sa_bands base="current" />
+       <nr5g_nsa_bands base="current">
+         <exclude> 78 </exclude>
+       </nr5g_nsa_bands>
+@@ -42,8 +42,8 @@
+       <gw_bands  base="current" />
+       <lte_bands base="current" />
+       <tds_bands base="none" />
+-      <nr5g_sa_bands base="none" />
+-      <nr5g_nsa_bands base="none" />
++      <nr5g_sa_bands base="current" />
++      <nr5g_nsa_bands base="current" />
+     </rf_band_list>
+ 
+     <!-- SHARP

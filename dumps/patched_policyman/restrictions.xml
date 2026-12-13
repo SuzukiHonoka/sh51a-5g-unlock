@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<policy name        = "generic"
+        changelist  = "$Change: 17037912 $"
+        policy_ver  = "4000.5.3"
+>
+
+  <initial>
+
+    <mcc_list name="restrictions:home_mccs" ns="global"> 440 441 </mcc_list>
+    <mcc_list name="restrictions:test_mccs" ns="global"> 001 002 003 004 005 006 007 008 009 010 011 012 022 </mcc_list>
+
+    <plmn_list name="restrictions:n79enable_plmns" ns="global"> 440-10 </plmn_list>
+
+    <rf_band_list ns="global" name="restrictions:default_bands">
+      <gw_bands  base="current" />
+      <lte_bands base="current" />
+      <tds_bands base="none" />
+      <nr5g_sa_bands base="current" />
+      <nr5g_nsa_bands base="current" />
+    </rf_band_list>
+
+    <rf_band_list ns="global" name="restrictions:rf_bands_dcm">
+      <gw_bands  base="current" />
+      <lte_bands base="current" />
+      <tds_bands base="none" />
+      <nr5g_sa_bands base="current" />
+      <nr5g_nsa_bands base="current" />
+    </rf_band_list>
+
+    <rf_band_list ns="global" name="restrictions:rf_bands_home">
+      <gw_bands  base="current" />
+      <lte_bands base="current" />
+      <tds_bands base="none" />
+      <nr5g_sa_bands base="current" />
+      <nr5g_nsa_bands base="current">
+        <exclude> 78 </exclude>
+      </nr5g_nsa_bands>
+    </rf_band_list>
+
+    <rf_band_list ns="global" name="restrictions:rf_bands_roam">
+      <gw_bands  base="current" />
+      <lte_bands base="current" />
+      <tds_bands base="none" />
+      <nr5g_sa_bands base="current" />
+      <nr5g_nsa_bands base="current" />
+    </rf_band_list>
+
+    <!-- SHARP
+    <define_fullrat_config is_post="true">
+      <rf_bands list="restrictions:default_bands" />
+    </define_fullrat_config>
+    -->
+
+  </initial>
+
+  <if>
+    <any_of>
+      <not> <phone_operating_mode> ONLINE </phone_operating_mode> </not>
+      <not> <have_location /> </not>
+    </any_of>
+    <then> 
+      <stop />
+    </then>
+  </if>
+
+  <select>
+    <case>
+      <location_mcc_in list="restrictions:test_mccs" />
+      <then>
+        <rf_bands list="restrictions:default_bands" />
+      </then>
+    </case>
+
+    <case>
+      <all_of>
+        <imsi_plmn_in list="restrictions:n79enable_plmns" />
+        <location_mcc_in list="restrictions:home_mccs" />
+      </all_of>
+      <then>
+        <rf_bands list="restrictions:rf_bands_dcm" />
+      </then>
+    </case>
+
+    <case>
+      <location_mcc_in list="restrictions:home_mccs" />
+      <then>
+        <rf_bands list="restrictions:rf_bands_home" />
+      </then>
+    </case>
+
+    <case>
+      <true />
+      <then>
+        <rf_bands list="restrictions:rf_bands_roam" />
+      </then>
+    </case>
+  </select>
+
+</policy>

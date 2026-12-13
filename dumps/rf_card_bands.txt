@@ -1,0 +1,25 @@
+# Sharp AQUOS R5G RF Card (RFC) Sub-6 NR5G & LTE Hardware Paths
+# Extracted from symbol names in /vendor/firmware_mnt/image/modem_pr/so/*.mbn
+
+## SH-51A (Docomo / Banagher_QD95) PVT RF Card
+File   : 2402_0_0.mbn
+Card   : rfc_hwid2402_sh_p5_pvt_qd95_qetv2p2_ag
+
+Sub-6 NR5G RX/TX paths:
+  - n77 (nr5g_band77_rx / nr5g_band77_tx)
+  - n78 (nr5g_band78_rx / nr5g_band78_tx)
+  - n79 (nr5g_band79_rx / nr5g_band79_tx)
+  (No software band-split configuration on n78; only LTE B28 and LTE B41 have split_cfg.)
+
+LTE RX/TX paths:
+  - B1, B2, B3, B4, B5, B7, B8, B12, B13, B17, B18, B19, B20, B21, B28
+  - B38, B39, B40, B41, B42
+
+Absent Sub-6 NR5G paths on QD95 hardware:
+  - No n1, n3, n8, n28, n41.
+
+## Sibling Variant Comparison (from same firmware_mnt/image/modem_pr/so/)
+- 2200_0_0.mbn : rfc_hwid2200_sh_p5_evt_qd95_ag               -> n77, n78, n79
+- 2300_0_0.mbn : rfc_hwid2300_sh_p5_dvt_qd95_ag               -> n77, n78, n79
+- 2402_0_0.mbn : rfc_hwid2402_sh_p5_pvt_qd95_qetv2p2_ag       -> n77, n78, n79
+- 3402_0_0.mbn : rfc_hwid3402_sh_p5_pvt_qesk95_qetv2p2_ag     -> n1, n3, n28, n77, n78

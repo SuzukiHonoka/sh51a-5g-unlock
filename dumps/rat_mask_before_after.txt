@@ -1,0 +1,52 @@
+# Live SDX55M Modem Policyman State Before & After EFS Patch
+# Observed at current_mcc = 460 (0x000001cc) across a full reboot.
+# Excerpts show only generic RAT and band bitmask fields (offsets 0x0000..0x024f).
+
+## BEFORE (Stock /policyman/carrier_policy.xml + /policyman/restrictions.xml)
+/policyman/persisted_items/current_mcc : cc010000 (MCC 460)
+
+/policyman/persisted_items/rat_mask (4896B, excerpt 0x0000..0x024f):
+  0x0000: 0300cabd000000008001e80e00000210
+  0x0010: df181f08e00100000000000000000000   # Active LTE bands (B42 excluded per rf_bands_roam)
+  0x0030: 00000000000000002802000000000000   # Active RAT mask @ 0x0038 = 0x00000228 (5G bit 0x1000 = OFF)
+  0x0070: 00000000000000000000000000000000   # Active NR5G SA  bands @ 0x0079 = 0x00 (NONE)
+  0x00f0: 00000000000000000000000000000000   # Active NR5G NSA bands @ 0x00f9 = 0x00 (NONE)
+  0x0170: 03000000000000000100000000000000
+  0x0180: 01000000000000008001e80e00000210
+  0x0190: df181f08e00100000000000000000000
+  0x01c0: 00600000000000000000000000000000   # Baseline HW SA  bands: 0x60 = bits 77,78 (n78, n79)
+  0x0200: 00700000000000000000000000000000   # Baseline HW NSA bands: 0x70 = bits 76,77,78 (n77, n78, n79)
+  0x0240: 00040002000200000000000000000000
+
+/policyman/persisted_items/limited_bands (4888B, excerpt):
+  0x0000: 0200dbce281200008001e80e00000210   # HW full RAT mask = 0x00001228 (5G bit 0x1000 = ON)
+  0x0010: df181f08e00300000000000000000000
+  0x0040: 00600000000000000000000000000000   # SA  bands = 0x60 (n78, n79)
+  0x0080: 00700000000000000000000000000000   # NSA bands = 0x70 (n77, n78, n79)
+
+## AFTER (Patched carrier_policy.xml + restrictions.xml, synced & rebooted)
+/policyman/persisted_items/current_mcc : cc010000 (MCC 460)
+
+/policyman/persisted_items/rat_mask (4896B, excerpt 0x0000..0x024f):
+  0x0000: 0300cabd000000008001e80e00000210
+  0x0010: df181f08e00100000000000000000000
+  0x0030: 00000000000000002812000000000000   # Active RAT mask @ 0x0038 = 0x00001228 (5G bit 0x1000 = ON)
+  0x0070: 00000000000000000060000000000000   # Active NR5G SA  bands @ 0x0079 = 0x60 (n78, n79)
+  0x00f0: 00000000000000000070000000000000   # Active NR5G NSA bands @ 0x00f9 = 0x70 (n77, n78, n79)
+  0x0170: 03000000000000000100000000000000
+  0x0180: 01000000000000008001e80e00000210
+  0x0190: df181f08e00100000000000000000000
+  0x01c0: 00600000000000000000000000000000
+  0x0200: 00700000000000000000000000000000
+  0x0240: 00040002000200000000000000000000
+
+## Bitmask Decoding Notes
+- RAT mask (uint32 LE at rat_mask+0x38):
+    0x00000228 -> GSM + WCDMA + LTE
+    0x00001228 -> GSM + WCDMA + LTE + NR5G (bit 0x1000)
+- NR5G band mask (0-indexed bitmask, byte 9 covers bits 72..79 = n73..n80):
+    bit 76 (0x10) = n77
+    bit 77 (0x20) = n78
+    bit 78 (0x40) = n79
+    0x60 = n78 + n79 (n77 is excluded from SA by stock hardware_band_filtering.xml)
+    0x70 = n77 + n78 + n79

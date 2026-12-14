@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!-- Post Policy for LTE feature
+$Header:  $
+-->
+<policy name        = "LTE FEATURE RESTRICTION"
+        changelist  = "$Change: 19373687 $"
+        policy_ver  = "1103.2.1"
+>
+
+<lte_feature name="NR_DSS">
+ <true />
+</lte_feature>
+
+</policy>

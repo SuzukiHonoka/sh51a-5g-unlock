@@ -27,27 +27,54 @@ ro.telephony.default_network: 26 (NR_LTE_GSM_WCDMA)
 0x1681800 : /policyman/generic_band_restrictions.xml
 0x16822a8 : /nv/item_files/modem/lte/rrc/lte_feature_ca.xml
 0x1684078 : /policyman/lte_feature_restrictions.xml
+0x167d6c4 : /nv/item_files/modem/mmode/nr_band_pref (factory 64 zero bytes)
+0x1774792 : /nv/reg_files/modem/lte/rrc/csp/pref_freq_list
+0x17bd224 : /nv/item_files/modem/mmode/nr5g_full_voice_support
 0x17e7d48 : /policyman/device_config.xml
 0x17e7eb0 : /policyman/carrier_policy.xml (policy_ver 1.0.1)
 
-## Live Modem EFS Inventory (Generic Items Only)
+## Live Modem EFS Inventory (Generic Stock Items Only)
 NV 71 (active MBN banner): ROW
 /nv/item_files/mcfg/mcfg_autoselect_by_uim : 0x05
 /nv/item_files/mcfg/mcfg_sw_muxd_version_* : 7 (KDDI), 8 (ROW), 13 (DCM)
 /nv/item_files/modem/mmode/mode_pref       : 0x0000005c (GWL + NR5G)
-/nv/item_files/modem/mmode/nr_band_pref    : 64 bytes of 0x00 (unconstrained; controlled by policyman)
+/nv/item_files/modem/mmode/nr_band_pref    : 64 bytes of 0x00 (factory zeroed; blocks SA in CM)
 /nv/item_files/modem/mmode/nr5g_disable_mode : absent on ROW MBN (0x01 = SA disabled in DCM MBN)
+/nv/item_files/modem/mmode/nr5g_full_voice_support : absent on ROW MBN (set 0x01 for VoNR)
 /nv/item_files/modem/nr5g/RRC/cap_limit_bw : 3 entries -> n77 (0x4d), n78 (0x4e), n79 (0x4f)
+/nv/item_files/modem/nas/lte_nas_ue_sec_capability : stock ROW disables EEA3/EIA3 (ZUC)
+/nv/item_files/ims/qp_ims_xcap_common_config : stock ROW has empty APN (0x00...)
+/nv/item_files/gps/cgps/sm/gnss_lpp_enable : stock 0x02 (driven by persist.sys.gps.lpp=2; 0x03 when CarrierConfig gps.lpp_profile=3)
 
-## Relevant MBNs in /data/vendor/modem_config/mcfg_sw/
+## Relevant Stock MBNs in /vendor/firmware_mnt/image/modem_pr/mcfg/configs/mcfg_sw/
 - generic/APAC/DCM/Commercial/mcfg_sw.mbn
     /nv/item_files/modem/mmode/nr5g_disable_mode = 0x01 (disables 5G SA)
     /nv/item_files/modem/mmode/mode_pref         = 0x0000001c
 - generic/China/CU/Commercial/OpenMkt/mcfg_sw.mbn
     /policyman/carrier_policy.xml -> home_mccs=460, nr5g_sa_bands=[n1,n78], nr5g_nsa_bands=[n78]
-    /nv/item_files/modem/mmode/mode_pref = 0x0000005c
+    /nv/item_files/modem/lte/rrc/lte_feature_ca.xml -> 460-01/06/09 CA combos
+    /nv/item_files/modem/nr5g/RRC/pref_freq_list -> NR-ARFCN 627264 (n78)
+    /nv/reg_files/modem/lte/rrc/csp/pref_freq_list -> EARFCN 1650 (B3), 40340 (B41)
+    /nv/item_files/modem/lte/ML1/lte_ml1_l2nr_search_optimization -> 0x0101
+    /nv/item_files/modem/nas/lte_nas_ue_sec_capability -> EEA3/EIA3 (ZUC) enabled
+    /data/llm/ds_lowlatency_capability.txt & /nv/item_files/data/appsrv/low_latency_capability -> enabled
+- generic/China/CU/Commercial/VoLTE/mcfg_sw.mbn
+    8 IMS/VoLTE + XCAP/Ut (3gnet) EFS items
+- generic/China/CMCC/Commercial/Volte_OpenMkt/mcfg_sw.mbn
+    /nv/item_files/modem/lte/rrc/lte_feature_ca.xml -> 460-00/02/04/07/08 CA combos
+- generic/China/CMCC/Lab/Conf_VoLTE/mcfg_sw.mbn
+    /nv/item_files/modem/lte/rrc/PC2_WHITELIST.xml -> wildcard Band 41 HPUE PC2
+- generic/China/CT/Commercial/VoLTE_OpenMkt/mcfg_sw.mbn
+    /nv/item_files/modem/lte/rrc/lte_feature_ca.xml -> 460-03/05/11 CA combos
 - generic/common/ROW/Commercial/mcfg_sw.mbn
     Does not overwrite /policyman/carrier_policy.xml or /policyman/restrictions.xml
+
+## Android CarrierConfig Overlay Finding
+- /product/overlay/CarrierConfigResCommon_Sys.apk (res/xml/vendor.xml)
+    Overrides carrier_nr_availabilities_int_array = [1] (NSA only -> forces ImsManager voNrAvailable = false)
+    Overrides gps.supl_host = supl.google.com, gps.supl_port = 7275, gps.lpp_profile = 2
+- Overridden persistently via ICarrierConfigLoader.overrideConfig(subId, bundle, true)
+    Stored in /data/user_de/0/com.android.phone/files/carrierconfig-com.android.carrierconfig-override-<iccid>-<carrierId>.xml
 
 ## RIL MBN Auto-Switching Status
 - persist.vendor.radio.sw_mbn_update : unset

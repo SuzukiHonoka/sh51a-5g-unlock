@@ -33,9 +33,7 @@
       <lte_bands base="current" />
       <tds_bands base="none" />
       <nr5g_sa_bands base="current" />
-      <nr5g_nsa_bands base="current">
-        <exclude> 78 </exclude>
-      </nr5g_nsa_bands>
+      <nr5g_nsa_bands base="current" />
     </rf_band_list>
 
     <rf_band_list ns="global" name="restrictions:rf_bands_roam">

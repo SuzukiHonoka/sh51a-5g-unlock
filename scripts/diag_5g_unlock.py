@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-SH-51A (AQUOS R5G / SDX55M) 5G & Modem Optimization EFS Tool.
+SH-51A (AQUOS R5G / SDX55M) 5G, VoNR & Modem Optimization EFS Tool.
 
 Uses the stock /vendor/bin/diag_socket_log bridge over `adb reverse` — no
 binaries need to be pushed to the device and no USB gadget mode changes are
@@ -9,17 +9,21 @@ required. Requires a root execution channel on the device (e.g. `su -c` or
 
 Subcommands:
   inspect   - Read-only dump of active MBN, MCC, policyman XMLs, rat_mask,
-              5G/LTE band masks, HPUE, LTE CA, NR freq pref, and IMS items
+              5G/LTE band masks, VoNR, HPUE, LTE CA, ZUC, low-latency, IMS,
+              and GNSS LPP items
   backup    - Save live /policyman/*.xml and tracked NV files to a local dir
   unlock    - Unlock 5G SA + NSA outside Japan (n77/n78/n79 SA + NSA, LTE B42
-              abroad, NV 74087 nr_band_pref, nr5g_disable_mode, is_x_to_nr)
+              abroad, Japan n79 NSA, NR_DSS, NV 74087 nr_band_pref,
+              nr5g_disable_mode, is_x_to_nr)
   optimize  - Apply optional verified optimizations using configs extracted
               at runtime from the device's own /vendor/firmware_mnt MBNs:
-                --bands     5G SA n77 + LTE B42 abroad (also included in unlock)
+                --bands     5G SA n77, LTE B42 abroad, Japan n79 NSA & NR_DSS
+                --vonr      Modem-side VoNR (nr5g_full_voice_support = 0x01)
                 --hpue      Band 41 HPUE Power Class 2 wildcard whitelist
-                --cu-volte  China Unicom VoLTE/IMS EFS profile (7 items)
-                --cu-radio  China Unicom LTE CA combos, n78 pref_freq_list,
-                            and LTE->NR search optimization
+                --cu-volte  China Unicom VoLTE/IMS + XCAP/Ut (3gnet) profile (8 items)
+                --cu-radio  China Unicom n78/LTE pref_freq_list, L2NR search opt,
+                            ZUC EEA3/EIA3, NAS recovery, and low-latency data
+                --multi-ca  Multi-carrier LTE CA (CU + CMCC + CT + open global fallback)
                 --all       Apply all of the above
   restore   - Restore files from a backup directory (supports manifest.json
               and legacy backups), unlink added files, clear caches, sync EFS
@@ -54,9 +58,14 @@ CACHE_FILES = [
 
 # On-device stock Qualcomm MBN paths shipped in SH-51A /vendor/firmware_mnt
 MBN_BASE = "/vendor/firmware_mnt/image/modem_pr/mcfg/configs/mcfg_sw/generic"
-MBN_CU_VOLTE = f"{MBN_BASE}/china/cu/Commercial/VoLTE/mcfg_sw.mbn"
-MBN_CU_OPENMKT = f"{MBN_BASE}/china/cu/Commercial/OpenMkt/mcfg_sw.mbn"
-MBN_CMCC_LAB = f"{MBN_BASE}/china/cmcc/Lab/Conf_VoLTE/mcfg_sw.mbn"
+MBN_CU_VOLTE = f"{MBN_BASE}/China/CU/Commercial/VoLTE/mcfg_sw.mbn"
+MBN_CU_OPENMKT = f"{MBN_BASE}/China/CU/Commercial/OpenMkt/mcfg_sw.mbn"
+MBN_CMCC_LAB = f"{MBN_BASE}/China/CMCC/Lab/Conf_VoLTE/mcfg_sw.mbn"
+MBN_CMCC_VOLTE = f"{MBN_BASE}/China/CMCC/Commercial/Volte_OpenMkt/mcfg_sw.mbn"
+MBN_CT_VOLTE = f"{MBN_BASE}/China/CT/Commercial/VoLTE_OpenMkt/mcfg_sw.mbn"
+
+VONR_EFS_PATH = "/nv/item_files/modem/mmode/nr5g_full_voice_support"
+LTE_FEATURE_RESTRICTIONS_PATH = "/policyman/lte_feature_restrictions.xml"
 
 CU_VOLTE_EFS_ITEMS = [
     "/nv/item_files/ims/qp_ims_service_enablement_config",
@@ -66,11 +75,18 @@ CU_VOLTE_EFS_ITEMS = [
     "/nv/item_files/ims/qp_ims_common_config",
     "/nv/item_files/ims/IMSVoiceDynamicConfig",
     "/nv/item_files/ims/IMSCodecDynamicConfig",
+    "/nv/item_files/ims/qp_ims_xcap_common_config",
 ]
 
 CU_RADIO_DIRECT_ITEMS = [
     "/nv/item_files/modem/nr5g/RRC/pref_freq_list",
     "/nv/item_files/modem/lte/ML1/lte_ml1_l2nr_search_optimization",
+    "/nv/reg_files/modem/lte/rrc/csp/pref_freq_list",
+    "/nv/item_files/modem/nas/lte_nas_ue_sec_capability",
+    "/nv/item_files/modem/nas/radio_cap_enquiry_timer_expiry_ignore",
+    "/nv/item_files/modem/nas/ndds_second_esr_tau_for_local_rel",
+    "/data/llm/ds_lowlatency_capability.txt",
+    "/nv/item_files/data/appsrv/low_latency_capability",
 ]
 
 LTE_CA_PATH = "/nv/item_files/modem/lte/rrc/lte_feature_ca.xml"
@@ -278,13 +294,23 @@ class DiagClient:
         status = struct.unpack_from("<H", r, 131)[0]
         return r[3:131], status
 
+    def stat(self, path: str) -> int:
+        # EFS2_DIAG_STAT (0x0F): returns errno (0 if path exists)
+        r = self.efs_cmd(0x0F, path.encode() + b"\x00")
+        return struct.unpack_from("<i", r, 0)[0]
+
     def mkdir_p(self, efs_dir: str):
         parts = [p for p in efs_dir.strip("/").split("/") if p]
         cur = ""
         for part in parts:
             cur += "/" + part
-            # EFS2_DIAG_MKDIR (0x06): mode (uint16) + path\0
-            self.efs_cmd(0x06, struct.pack("<H", 0x1ED) + cur.encode() + b"\x00")
+            if self.stat(cur) == 0:
+                continue
+            # EFS2_DIAG_MKDIR (0x09): mode (uint16) + path\0
+            r = self.efs_cmd(0x09, struct.pack("<H", 0x1ED) + cur.encode() + b"\x00")
+            err = struct.unpack_from("<i", r, 0)[0]
+            if err != 0:
+                raise RuntimeError(f"efs_mkdir({cur}) failed: err={err}")
 
     def read_file(self, path: str):
         r = self.efs_cmd(0x02, struct.pack("<ii", 0, 0) + path.encode() + b"\x00")
@@ -396,7 +422,6 @@ def patch_carrier_policy(raw: bytes, unlock_b42: bool = True) -> bytes:
         raise RuntimeError("Unexpected carrier_policy.xml content (missing expected <rat_capability> include).")
 
     if '<rf_band_list name="rf_bands_roam">' in txt:
-        # Ensure nr5g_sa_bands and nr5g_nsa_bands are present in rf_bands_roam
         old_tail = (
             '      <tds_bands base="hardware" />\n'
             "    </rf_band_list>"
@@ -407,7 +432,6 @@ def patch_carrier_policy(raw: bytes, unlock_b42: bool = True) -> bytes:
             '      <nr5g_nsa_bands base="hardware" />\n'
             "    </rf_band_list>"
         )
-        # Only patch the rf_bands_roam block
         start = txt.index('<rf_band_list name="rf_bands_roam">')
         end = txt.index("</rf_band_list>", start) + len("</rf_band_list>")
         block = txt[start:end]
@@ -427,10 +451,15 @@ def patch_carrier_policy(raw: bytes, unlock_b42: bool = True) -> bytes:
     return txt.encode("utf-8")
 
 
-def patch_restrictions(raw: bytes) -> bytes:
+def patch_restrictions(raw: bytes, unlock_japan_n79: bool = True) -> bytes:
     txt = raw.rstrip(b"\x00").decode("utf-8").replace("\r\n", "\n")
     txt = txt.replace('<nr5g_sa_bands base="none" />', '<nr5g_sa_bands base="current" />')
     txt = txt.replace('<nr5g_nsa_bands base="none" />', '<nr5g_nsa_bands base="current" />')
+    if unlock_japan_n79:
+        txt = txt.replace(
+            '<nr5g_nsa_bands base="current">\n        <exclude> 78 </exclude>\n      </nr5g_nsa_bands>',
+            '<nr5g_nsa_bands base="current" />',
+        )
     ET.fromstring(txt)
     return txt.encode("utf-8")
 
@@ -449,61 +478,87 @@ def patch_hardware_band_filtering(raw: bytes) -> bytes:
     return txt.encode("utf-8")
 
 
-def merge_cu_lte_ca(stock_raw: bytes, cu_raw: bytes) -> bytes:
-    """Merge China Unicom (460-01/06/09) LTE CA combos into stock lte_feature_ca.xml."""
-    stock_txt = stock_raw.rstrip(b"\x00").decode("utf-8").replace("\r\n", "\n")
-    cu_txt = cu_raw.rstrip(b"\x00").decode("utf-8").replace("\r\n", "\n")
+def patch_lte_feature_restrictions(raw: bytes) -> bytes:
+    txt = raw.rstrip(b"\x00").decode("utf-8").replace("\r\n", "\n")
+    txt = txt.replace("<not> <true /> </not>", "<true />")
+    ET.fromstring(txt)
+    return txt.encode("utf-8")
 
-    if 'name="cu_ca_networks"' in stock_txt:
-        ET.fromstring(stock_txt)
-        return stock_txt.encode("utf-8")
 
-    cu_root = ET.fromstring(cu_txt)
-    cu_plmns = None
-    cu_combos = None
-    for el in cu_root.iter("plmn_list"):
-        if el.text and "460-01" in el.text:
-            cu_plmns = " ".join(el.text.split())
-            break
-    for el in cu_root.iter("ca_band_combos"):
+def _extract_ca_combos(xml_raw: bytes) -> str:
+    root = ET.fromstring(xml_raw.rstrip(b"\x00").decode("utf-8").replace("\r\n", "\n"))
+    for el in root.iter("ca_band_combos"):
         s = el.attrib.get("string", "").strip()
         if s:
-            cu_combos = s
-            break
-    if not cu_plmns or not cu_combos:
-        raise RuntimeError("Could not extract China Unicom PLMN list / CA combos from OpenMkt MBN")
+            return s
+    raise RuntimeError("Could not extract ca_band_combos string from MBN XML")
 
-    plmn_snippet = (
-        '    <plmn_list name="cu_ca_networks">\n'
-        f"      {cu_plmns}\n"
-        "    </plmn_list>\n"
-        "  </initial>"
-    )
-    if "</initial>" not in stock_txt:
-        raise RuntimeError("Unexpected lte_feature_ca.xml structure (missing </initial>)")
-    merged = stock_txt.replace("</initial>", plmn_snippet, 1)
 
-    rule_snippet = (
-        "  <if>\n"
-        '    <serving_plmn_in list="cu_ca_networks" />\n'
-        "    <then>\n"
-        f'      <ca_band_combos string="{cu_combos}" />\n'
-        "      <stop />\n"
-        "    </then>\n"
-        "  </if>\n\n"
-        "  <!-- SHARP_EXTEND Start -->"
-    )
-    if "<!-- SHARP_EXTEND Start -->" in merged:
-        merged = merged.replace("<!-- SHARP_EXTEND Start -->", rule_snippet, 1)
-    else:
-        merged = merged.replace(
-            "</policy>",
-            rule_snippet.replace("\n\n  <!-- SHARP_EXTEND Start -->", "\n</policy>"),
-            1,
-        )
+def merge_multi_carrier_lte_ca(
+    stock_raw: bytes,
+    cu_raw: bytes,
+    cmcc_raw: bytes = None,
+    ct_raw: bytes = None,
+    open_fallback: bool = True,
+) -> bytes:
+    """
+    Merge CU (460-01/06/09), CMCC (460-00/02/04/07/08), and CT (460-03/05/11)
+    LTE CA combos into stock lte_feature_ca.xml while preserving Docomo (440-10),
+    and optionally open the <true /> global fallback to string="" (unrestricted).
+    """
+    txt = stock_raw.rstrip(b"\x00").decode("utf-8").replace("\r\n", "\n")
 
-    ET.fromstring(merged)
-    return merged.encode("utf-8")
+    carriers = [
+        ("cu_ca_networks", "460-01 460-06 460-09", _extract_ca_combos(cu_raw)),
+    ]
+    if cmcc_raw:
+        carriers.append(("cmcc_ca_networks", "460-00 460-02 460-04 460-07 460-08", _extract_ca_combos(cmcc_raw)))
+    if ct_raw:
+        carriers.append(("ct_ca_networks", "460-03 460-05 460-11", _extract_ca_combos(ct_raw)))
+
+    for list_name, plmns, combos in carriers:
+        if f'name="{list_name}"' not in txt:
+            if "</initial>" not in txt:
+                raise RuntimeError("Unexpected lte_feature_ca.xml structure (missing </initial>)")
+            txt = txt.replace(
+                "</initial>",
+                f'    <plmn_list name="{list_name}"> {plmns} </plmn_list>\n  </initial>',
+                1,
+            )
+
+        if f'list="{list_name}"' not in txt:
+            if "<select>" in txt:
+                case_snippet = (
+                    "  <select>\n"
+                    "    <case>\n"
+                    f'      <serving_plmn_in list="{list_name}" />\n'
+                    "      <then>\n"
+                    f'        <ca_band_combos string="{combos}" />\n'
+                    "      </then>\n"
+                    "    </case>"
+                )
+                txt = txt.replace("  <select>", case_snippet, 1)
+            else:
+                rule_snippet = (
+                    "  <if>\n"
+                    f'    <serving_plmn_in list="{list_name}" />\n'
+                    "    <then>\n"
+                    f'      <ca_band_combos string="{combos}" />\n'
+                    "      <stop />\n"
+                    "    </then>\n"
+                    "  </if>\n</policy>"
+                )
+                txt = txt.replace("</policy>", rule_snippet, 1)
+
+    if open_fallback and "<true />" in txt:
+        tidx = txt.rfind("<true />")
+        cstart = txt.find('<ca_band_combos string="', tidx)
+        cend = txt.find('" />', cstart)
+        if cstart > 0 and cend > cstart:
+            txt = txt[:cstart] + '<ca_band_combos string="" />' + txt[cend + len('" />') :]
+
+    ET.fromstring(txt)
+    return txt.encode("utf-8")
 
 
 def backup_paths(d: DiagClient, out_dir: str, efs_paths: list) -> dict:
@@ -569,34 +624,48 @@ def cmd_inspect(d: DiagClient):
         "/policyman/carrier_policy.xml",
         "/policyman/restrictions.xml",
         "/policyman/hardware_band_filtering.xml",
+        LTE_FEATURE_RESTRICTIONS_PATH,
     ]:
         data, err = d.read_file(p)
         if err == 0:
             txt = data.rstrip(b"\x00").decode("utf-8", "replace")
-            if p.endswith("carrier_policy.xml"):
+            if p == "/policyman/carrier_policy.xml":
                 roam_5g = "<include> G W L </include>" not in txt
                 b42_excl = "<exclude> 10 25 41 </exclude>" in txt
                 print(f"{p}: {len(data)}B (roam_5g_ok={roam_5g}, roam_b42_excluded={b42_excl})")
-            elif p.endswith("restrictions.xml"):
+            elif p == "/policyman/restrictions.xml":
                 sa_none = txt.count('<nr5g_sa_bands base="none" />')
                 nsa_none = txt.count('<nr5g_nsa_bands base="none" />')
-                print(f"{p}: {len(data)}B (sa_none={sa_none}, nsa_none={nsa_none})")
-            else:
+                n79_home_excl = "<exclude> 78 </exclude>" in txt
+                print(f"{p}: {len(data)}B (sa_none={sa_none}, nsa_none={nsa_none}, n79_home_excl={n79_home_excl})")
+            elif p == "/policyman/hardware_band_filtering.xml":
                 n77_sa = "<nr5g_sa_bands> 0-255 </nr5g_sa_bands>" in txt
                 print(f"{p}: {len(data)}B (n77_sa_unlocked={n77_sa})")
+            else:
+                nr_dss = "<not>" not in txt
+                print(f"{p}: {len(data)}B (nr_dss_enabled={nr_dss})")
         else:
             print(f"{p}: err={err}")
 
     nv_checks = [
         "/nv/item_files/modem/mmode/nr_band_pref",
         "/nv/item_files/modem/mmode/nr5g_disable_mode",
+        VONR_EFS_PATH,
         "/nv/item_files/modem/nas/is_x_to_nr_enabled",
+        "/nv/item_files/modem/nas/lte_nas_ue_sec_capability",
+        "/nv/item_files/modem/nas/radio_cap_enquiry_timer_expiry_ignore",
+        "/nv/item_files/modem/nas/ndds_second_esr_tau_for_local_rel",
         PC2_WHITELIST_PATH,
         LTE_CA_PATH,
         "/nv/item_files/modem/nr5g/RRC/pref_freq_list",
+        "/nv/reg_files/modem/lte/rrc/csp/pref_freq_list",
         "/nv/item_files/modem/lte/ML1/lte_ml1_l2nr_search_optimization",
+        "/nv/item_files/data/appsrv/low_latency_capability",
+        "/data/llm/ds_lowlatency_capability.txt",
         "/nv/item_files/ims/ims_sip_config",
         "/nv/item_files/ims/qp_ims_service_enablement_config",
+        "/nv/item_files/ims/qp_ims_xcap_common_config",
+        "/nv/item_files/gps/cgps/sm/gnss_lpp_enable",
     ]
     for p in nv_checks:
         data, err = d.read_file(p)
@@ -608,8 +677,22 @@ def cmd_inspect(d: DiagClient):
             if p == PC2_WHITELIST_PATH:
                 extra = f" (wildcard={('FFF3FFF' in txt)})"
             elif p == LTE_CA_PATH:
-                extra = f" (cu_ca_merged={('cu_ca_networks' in txt)})"
+                open_fb = 'string=""' in txt
+                extra = (
+                    f" (cu={'cu_ca_networks' in txt}, cmcc={'cmcc_ca_networks' in txt}, "
+                    f"ct={'ct_ca_networks' in txt}, open_fallback={open_fb})"
+                )
             print(f"{p}: {len(data)}B{extra}")
+        elif p.endswith(".txt"):
+            first = data.decode("ascii", "replace").splitlines()[0] if data else ""
+            print(f"{p}: {len(data)}B ({first})")
+        elif p.endswith("qp_ims_xcap_common_config"):
+            apn = data[1:32].split(b"\x00", 1)[0].decode("ascii", "replace")
+            print(f"{p}: {len(data)}B (apn={apn!r})")
+        elif p.endswith("lte_nas_ue_sec_capability") and len(data) >= 12:
+            eea3 = bool(data[3])
+            eia3 = bool(data[10])
+            print(f"{p}: {len(data)}B (EEA3/ZUC={eea3}, EIA3/ZUC={eia3})")
         else:
             preview = data[:12].hex() + ("..." if len(data) > 12 else "")
             print(f"{p}: {len(data)}B [{preview}]")
@@ -621,6 +704,7 @@ def cmd_backup(d: DiagClient, out_dir: str):
         + [
             "/nv/item_files/modem/mmode/nr_band_pref",
             "/nv/item_files/modem/mmode/nr5g_disable_mode",
+            VONR_EFS_PATH,
             "/nv/item_files/modem/nas/is_x_to_nr_enabled",
             PC2_WHITELIST_PATH,
             LTE_CA_PATH,
@@ -636,12 +720,13 @@ def cmd_unlock(d: DiagClient, backup_dir: str, include_bands: bool = True):
         "/policyman/carrier_policy.xml",
         "/policyman/restrictions.xml",
         "/policyman/hardware_band_filtering.xml",
+        LTE_FEATURE_RESTRICTIONS_PATH,
         "/nv/item_files/modem/mmode/nr_band_pref",
         "/nv/item_files/modem/mmode/nr5g_disable_mode",
         "/nv/item_files/modem/nas/is_x_to_nr_enabled",
     ]
     print(f"[*] Backing up current EFS state to {backup_dir} ...")
-    backup_paths(d, backup_dir, POLICY_FILES + targets[3:])
+    backup_paths(d, backup_dir, POLICY_FILES + targets[4:])
 
     cp_orig, e1 = d.read_file("/policyman/carrier_policy.xml")
     rs_orig, e2 = d.read_file("/policyman/restrictions.xml")
@@ -649,7 +734,7 @@ def cmd_unlock(d: DiagClient, backup_dir: str, include_bands: bool = True):
         raise RuntimeError(f"Failed to read stock XMLs: carrier_policy err={e1}, restrictions err={e2}")
 
     d.write_and_verify("/policyman/carrier_policy.xml", patch_carrier_policy(cp_orig, unlock_b42=include_bands))
-    d.write_and_verify("/policyman/restrictions.xml", patch_restrictions(rs_orig))
+    d.write_and_verify("/policyman/restrictions.xml", patch_restrictions(rs_orig, unlock_japan_n79=include_bands))
 
     if include_bands:
         hw_orig, e3 = d.read_file("/policyman/hardware_band_filtering.xml")
@@ -660,6 +745,10 @@ def cmd_unlock(d: DiagClient, backup_dir: str, include_bands: bool = True):
             )
         else:
             print(f"[!] Skipping hardware_band_filtering.xml (err={e3})")
+
+        dss_orig, e4 = d.read_file(LTE_FEATURE_RESTRICTIONS_PATH)
+        if e4 == 0:
+            d.write_and_verify(LTE_FEATURE_RESTRICTIONS_PATH, patch_lte_feature_restrictions(dss_orig))
 
     # Sharp factory ships NV 74087 nr_band_pref as 64 zero bytes
     for path, val in [
@@ -679,32 +768,53 @@ def cmd_unlock(d: DiagClient, backup_dir: str, include_bands: bool = True):
 
 def cmd_optimize(d: DiagClient, args):
     do_bands = args.all or args.bands
+    do_vonr = args.all or args.vonr
     do_hpue = args.all or args.hpue
     do_cu_volte = args.all or args.cu_volte
     do_cu_radio = args.all or args.cu_radio
-    if not any([do_bands, do_hpue, do_cu_volte, do_cu_radio]):
-        raise RuntimeError("Specify at least one flag: --all, --bands, --hpue, --cu-volte, or --cu-radio")
+    do_multi_ca = args.all or args.multi_ca or args.cu_radio
+    if not any([do_bands, do_vonr, do_hpue, do_cu_volte, do_cu_radio, do_multi_ca]):
+        raise RuntimeError(
+            "Specify at least one flag: --all, --bands, --vonr, --hpue, --cu-volte, --cu-radio, or --multi-ca"
+        )
 
     to_backup = []
     if do_bands:
-        to_backup += ["/policyman/carrier_policy.xml", "/policyman/hardware_band_filtering.xml"]
+        to_backup += [
+            "/policyman/carrier_policy.xml",
+            "/policyman/restrictions.xml",
+            "/policyman/hardware_band_filtering.xml",
+            LTE_FEATURE_RESTRICTIONS_PATH,
+        ]
+    if do_vonr:
+        to_backup += [VONR_EFS_PATH]
     if do_hpue:
         to_backup += [PC2_WHITELIST_PATH]
     if do_cu_volte:
         to_backup += CU_VOLTE_EFS_ITEMS
     if do_cu_radio:
-        to_backup += [LTE_CA_PATH] + CU_RADIO_DIRECT_ITEMS
+        to_backup += CU_RADIO_DIRECT_ITEMS
+    if do_multi_ca:
+        to_backup += [LTE_CA_PATH]
 
     print(f"[*] Backing up target EFS files to {args.backup_dir} ...")
     backup_paths(d, args.backup_dir, to_backup)
 
     if do_bands:
         cp_orig, e1 = d.read_file("/policyman/carrier_policy.xml")
-        hw_orig, e2 = d.read_file("/policyman/hardware_band_filtering.xml")
-        if e1 != 0 or e2 != 0:
-            raise RuntimeError(f"Failed to read policyman XMLs: cp={e1}, hw={e2}")
+        rs_orig, e2 = d.read_file("/policyman/restrictions.xml")
+        hw_orig, e3 = d.read_file("/policyman/hardware_band_filtering.xml")
+        if e1 != 0 or e2 != 0 or e3 != 0:
+            raise RuntimeError(f"Failed to read policyman XMLs: cp={e1}, rs={e2}, hw={e3}")
         d.write_and_verify("/policyman/carrier_policy.xml", patch_carrier_policy(cp_orig, unlock_b42=True))
+        d.write_and_verify("/policyman/restrictions.xml", patch_restrictions(rs_orig, unlock_japan_n79=True))
         d.write_and_verify("/policyman/hardware_band_filtering.xml", patch_hardware_band_filtering(hw_orig))
+        dss_orig, e4 = d.read_file(LTE_FEATURE_RESTRICTIONS_PATH)
+        if e4 == 0:
+            d.write_and_verify(LTE_FEATURE_RESTRICTIONS_PATH, patch_lte_feature_restrictions(dss_orig))
+
+    if do_vonr:
+        d.write_and_verify(VONR_EFS_PATH, b"\x01")
 
     if do_hpue:
         print(f"[*] Extracting wildcard PC2_WHITELIST.xml from on-device {MBN_CMCC_LAB} ...")
@@ -717,7 +827,7 @@ def cmd_optimize(d: DiagClient, args):
         d.write_and_verify(PC2_WHITELIST_PATH, pc2)
 
     if do_cu_volte:
-        print(f"[*] Extracting China Unicom VoLTE/IMS items from on-device {MBN_CU_VOLTE} ...")
+        print(f"[*] Extracting China Unicom VoLTE/IMS + XCAP items from on-device {MBN_CU_VOLTE} ...")
         mbn = d.read_device_file(MBN_CU_VOLTE)
         items = parse_mcfg_efs(mbn)
         for p in CU_VOLTE_EFS_ITEMS:
@@ -725,23 +835,35 @@ def cmd_optimize(d: DiagClient, args):
                 raise RuntimeError(f"{p} not found in {MBN_CU_VOLTE}")
             d.write_and_verify(p, items[p])
 
-    if do_cu_radio:
-        print(f"[*] Extracting China Unicom LTE CA / NR radio items from on-device {MBN_CU_OPENMKT} ...")
-        mbn = d.read_device_file(MBN_CU_OPENMKT)
-        items = parse_mcfg_efs(mbn)
-        if LTE_CA_PATH in items:
-            stock_ca, eca = d.read_file(LTE_CA_PATH)
-            if eca == 0:
-                merged_ca = merge_cu_lte_ca(stock_ca, items[LTE_CA_PATH])
-                d.write_and_verify(LTE_CA_PATH, merged_ca)
-            else:
-                d.write_and_verify(LTE_CA_PATH, items[LTE_CA_PATH])
-        for p in CU_RADIO_DIRECT_ITEMS:
-            if p not in items:
-                raise RuntimeError(f"{p} not found in {MBN_CU_OPENMKT}")
-            d.write_and_verify(p, items[p])
+    cu_openmkt_items = None
+    if do_cu_radio or do_multi_ca:
+        print(f"[*] Reading on-device {MBN_CU_OPENMKT} ...")
+        cu_openmkt_items = parse_mcfg_efs(d.read_device_file(MBN_CU_OPENMKT))
 
-    if do_bands:
+    if do_cu_radio:
+        for p in CU_RADIO_DIRECT_ITEMS:
+            if p not in cu_openmkt_items:
+                raise RuntimeError(f"{p} not found in {MBN_CU_OPENMKT}")
+            d.write_and_verify(p, cu_openmkt_items[p])
+
+    if do_multi_ca:
+        print("[*] Merging CU + CMCC + CT LTE CA combos with open global fallback ...")
+        cmcc_items = parse_mcfg_efs(d.read_device_file(MBN_CMCC_VOLTE))
+        ct_items = parse_mcfg_efs(d.read_device_file(MBN_CT_VOLTE))
+        stock_ca, eca = d.read_file(LTE_CA_PATH)
+        if eca == 0 and LTE_CA_PATH in cu_openmkt_items:
+            merged_ca = merge_multi_carrier_lte_ca(
+                stock_ca,
+                cu_openmkt_items[LTE_CA_PATH],
+                cmcc_items.get(LTE_CA_PATH),
+                ct_items.get(LTE_CA_PATH),
+                open_fallback=True,
+            )
+            d.write_and_verify(LTE_CA_PATH, merged_ca)
+        elif LTE_CA_PATH in cu_openmkt_items:
+            d.write_and_verify(LTE_CA_PATH, cu_openmkt_items[LTE_CA_PATH])
+
+    if do_bands or do_multi_ca:
         for c in CACHE_FILES:
             uerr = d.unlink(c)
             print(f"[*] Unlink {c}: err={uerr}")
@@ -793,26 +915,26 @@ def cmd_restore(d: DiagClient, backup_dir: str):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="SH-51A (SDX55M) 5G & modem optimization EFS tool")
+    ap = argparse.ArgumentParser(description="SH-51A (SDX55M) 5G, VoNR & modem optimization EFS tool")
     ap.add_argument("--port", type=int, default=2500, help="Local TCP port for adb reverse (default: 2500)")
     ap.add_argument("--su-cmd", default="/data/local/tmp/su -c", help="Root shell command prefix on device")
     ap.add_argument("-s", "--serial", default=None, help="ADB device serial (optional)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("inspect", help="Read-only inspection of live modem 5G/LTE/VoLTE policy state")
+    sub.add_parser("inspect", help="Read-only inspection of live modem 5G/VoNR/LTE/IMS policy state")
 
     p_bak = sub.add_parser("backup", help="Back up live policyman and tracked NV files")
     p_bak.add_argument("out_dir", help="Destination directory for backup")
 
     p_unl = sub.add_parser(
         "unlock",
-        help="Backup and unlock 5G SA/NSA outside Japan (incl. n77 SA & LTE B42 abroad)",
+        help="Backup and unlock 5G SA/NSA outside Japan (incl. n77 SA, LTE B42 abroad, Japan n79 NSA, NR_DSS)",
     )
     p_unl.add_argument("--backup-dir", default="./efs_backup", help="Backup directory (default: ./efs_backup)")
     p_unl.add_argument(
         "--no-extra-bands",
         action="store_true",
-        help="Skip n77 SA (hardware_band_filtering.xml) and LTE B42 roaming unlock",
+        help="Skip n77 SA, LTE B42 roaming, Japan n79 NSA, and NR_DSS unlocks",
     )
 
     p_opt = sub.add_parser(
@@ -821,13 +943,19 @@ def main():
     )
     p_opt.add_argument("--backup-dir", default="./efs_opt_backup", help="Backup directory (default: ./efs_opt_backup)")
     p_opt.add_argument("--all", action="store_true", help="Apply all verified optimizations below")
-    p_opt.add_argument("--bands", action="store_true", help="Unlock 5G SA n77 and LTE B42 abroad")
+    p_opt.add_argument("--bands", action="store_true", help="Unlock 5G SA n77, LTE B42 abroad, Japan n79 NSA & NR_DSS")
+    p_opt.add_argument("--vonr", action="store_true", help="Enable modem-side VoNR (nr5g_full_voice_support = 0x01)")
     p_opt.add_argument("--hpue", action="store_true", help="Enable Band 41 HPUE Power Class 2 wildcard")
-    p_opt.add_argument("--cu-volte", action="store_true", help="Apply China Unicom VoLTE/IMS EFS profile (7 items)")
+    p_opt.add_argument("--cu-volte", action="store_true", help="Apply China Unicom VoLTE/IMS + XCAP/Ut profile (8 items)")
     p_opt.add_argument(
         "--cu-radio",
         action="store_true",
-        help="Apply China Unicom LTE CA combos, n78 pref_freq_list, and LTE->NR search opt",
+        help="Apply CU NR/LTE pref_freq_list, L2NR opt, ZUC EEA3/EIA3, NAS recovery, low-latency data & multi-CA",
+    )
+    p_opt.add_argument(
+        "--multi-ca",
+        action="store_true",
+        help="Merge CU + CMCC + CT LTE CA combos with open global fallback into lte_feature_ca.xml",
     )
 
     p_res = sub.add_parser("restore", help="Restore EFS files from a backup directory")

@@ -1,0 +1,74 @@
+# SH-51A (S3290) VoNR, Persistent CarrierConfig & GNSS LPP Before/After Dump
+# Sanitized for public release (all ICCID, IMSI, IMEI, serials, cell IDs, and IP addresses stripped).
+
+## 1. BEFORE (Stock CarrierConfigResCommon_Sys.apk + ROW EFS)
+- Android CarrierConfig (mConfigFromDefaultApp for China Unicom 460-01 / carrierId=1436):
+    carrier_nr_availabilities_int_array = [1]       # NSA only (drops SA=2)
+    gps.supl_host                       = supl.google.com
+    gps.supl_port                       = 7275
+    gps.lpp_profile                     = 2         # LPP Control Plane only
+
+- System properties & modem EFS:
+    persist.sys.gps.lpp                               = 2
+    /nv/item_files/gps/cgps/sm/gnss_lpp_enable        = 0x02
+    /nv/item_files/modem/mmode/nr5g_full_voice_support = absent (err=2)
+    /nv/item_files/ims/qp_ims_xcap_common_config      = all zeros (no APN)
+    /nv/item_files/modem/nas/lte_nas_ue_sec_capability = EEA3/ZUC=False, EIA3/ZUC=False
+
+- Live ImsManager & QImsService logs (while registered on NR_SA n78):
+    D ImsManager [0]: updateVoiceCellFeatureValue: available = true, enabled = true, nonTTY = true, provisioned = true, voLteFeatureOn = true, voNrAvailable = false
+    I ImsManager [0]: changeMmTelCapability: ... mCapabilitiesToEnable={CapabilityPair{mCapability=1, radioTech=0}, CapabilityPair{mCapability=4, radioTech=0}}, mCapabilitiesToDisable={..., CapabilityPair{mCapability=1, radioTech=3}, ...}
+    I QImsService: ImsSenderRxr : [0006]< REQUEST_SET_SERVICE_STATUS [ 1 0 1,  4 0 1,  1 1 0,  1 3 0,  2 0 0][SUB0]
+      (Capability 1 = Voice, RadioTech 3 = NR, Status 0 = DISABLED)
+
+## 2. AFTER (Post-Reboot, SELinux Enforcing, No Root Active)
+- Android CarrierConfig (mPersistentOverrideConfigs, survives reboot):
+    carrier_nr_availabilities_int_array = [1, 2]    # NSA + SA
+    gps.supl_host                       = supl.grapheneos.org
+    gps.supl_port                       = 7275
+    gps.lpp_profile                     = 3         # LPP User Plane + Control Plane
+
+- Post-reboot non-root state:
+    SELinux             : Enforcing
+    gsm.network.type    : NR_SA (band n78, NR-ARFCN 627264, mVopsSupport=1)
+    persist.sys.gps.lpp : 3
+
+- Live ImsManager & QImsService logs (automatic on boot, no root):
+    D ImsManager [0]: updateVoiceCellFeatureValue: available = true, enabled = true, nonTTY = true, provisioned = true, voLteFeatureOn = true, voNrAvailable = true
+    I ImsManager [0]: changeMmTelCapability: ... mCapabilitiesToEnable={CapabilityPair{mCapability=1, radioTech=0}, CapabilityPair{mCapability=1, radioTech=3}, CapabilityPair{mCapability=4, radioTech=0}}, mCapabilitiesToDisable={CapabilityPair{mCapability=1, radioTech=1}, CapabilityPair{mCapability=1, radioTech=2}, ...}
+    I QImsService: ImsServiceSub : [0] StatusForAccessTech networkMode = 14 registered = 1 status = 2 restrictCause = 0
+    I QImsService: ImsSenderRxr : [0006]< REQUEST_SET_SERVICE_STATUS [ 1 0 1,  1 3 1,  4 0 1,  1 1 0,  2 0 0][SUB0]
+      (Capability 1 = Voice, RadioTech 3 = NR, Status 1 = ENABLED)
+
+- Live VoNR Call Verification:
+    Voice call confirmed working while handset locked to NR-ONLY mode (no EPS fallback to LTE).
+
+## 3. Post-Reboot `scripts/diag_5g_unlock.py inspect` Output (Sanitized)
+    Active MBN (NV 71) : ROW
+    Current MCC        : 460
+    Active RAT mask    : 0x00001228 (5G bit 0x1000 = True)
+    Active LTE mask    : 0x000003e0081f18df (B42 bit41 = True)
+    Active 5G SA bands : byte9=0x70 -> ['n77', 'n78', 'n79']
+    Active 5G NSA bands: byte9=0x70 -> ['n77', 'n78', 'n79']
+    /policyman/carrier_policy.xml: 2757B (roam_5g_ok=True, roam_b42_excluded=False)
+    /policyman/restrictions.xml: 2604B (sa_none=0, nsa_none=0, n79_home_excl=False)
+    /policyman/hardware_band_filtering.xml: 741B (n77_sa_unlocked=True)
+    /policyman/lte_feature_restrictions.xml: 280B (nr_dss_enabled=True)
+    /nv/item_files/modem/mmode/nr_band_pref: 64B [ffffffffffffffffffffffff...]
+    /nv/item_files/modem/mmode/nr5g_disable_mode: 1B [00]
+    /nv/item_files/modem/mmode/nr5g_full_voice_support: 1B [01]
+    /nv/item_files/modem/nas/is_x_to_nr_enabled: 3B [010101]
+    /nv/item_files/modem/nas/lte_nas_ue_sec_capability: 38B (EEA3/ZUC=True, EIA3/ZUC=True)
+    /nv/item_files/modem/nas/radio_cap_enquiry_timer_expiry_ignore: 1B [01]
+    /nv/item_files/modem/nas/ndds_second_esr_tau_for_local_rel: 1B [01]
+    /nv/item_files/modem/lte/rrc/PC2_WHITELIST.xml: 201B (wildcard=True)
+    /nv/item_files/modem/lte/rrc/lte_feature_ca.xml: 5292B (cu=True, cmcc=True, ct=True, open_fallback=True)
+    /nv/item_files/modem/nr5g/RRC/pref_freq_list: 253B [409209000100000000000000...]
+    /nv/reg_files/modem/lte/rrc/csp/pref_freq_list: 8B [72060000949d0000]
+    /nv/item_files/modem/lte/ML1/lte_ml1_l2nr_search_optimization: 2B [0101]
+    /nv/item_files/data/appsrv/low_latency_capability: 4B [ffffffff]
+    /data/llm/ds_lowlatency_capability.txt: 131B (capmask_super_low:8189;)
+    /nv/item_files/ims/ims_sip_config: 1024B [0ed0070000803e0000684200...]
+    /nv/item_files/ims/qp_ims_service_enablement_config: 1024B [000100010000000002010000...]
+    /nv/item_files/ims/qp_ims_xcap_common_config: 1024B (apn='3gnet')
+    /nv/item_files/gps/cgps/sm/gnss_lpp_enable: 1B [03]

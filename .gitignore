@@ -1,6 +1,8 @@
 __pycache__/
 *.pyc
 efs_backup/
+efs_opt_backup/
+scripts/build/
 private_efs_partitions/
 *.bin
 *.db

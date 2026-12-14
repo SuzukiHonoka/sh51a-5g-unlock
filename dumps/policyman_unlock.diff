@@ -43,16 +43,19 @@
        <nr5g_nsa_bands base="current" />
      </rf_band_list>
  
-@@ -32,7 +32,7 @@
+@@ -32,18 +32,16 @@
        <gw_bands  base="current" />
        <lte_bands base="current" />
        <tds_bands base="none" />
 -      <nr5g_sa_bands base="none" />
+-      <nr5g_nsa_bands base="current">
+-        <exclude> 78 </exclude>
+-      </nr5g_nsa_bands>
 +      <nr5g_sa_bands base="current" />
-       <nr5g_nsa_bands base="current">
-         <exclude> 78 </exclude>
-       </nr5g_nsa_bands>
-@@ -42,8 +42,8 @@
++      <nr5g_nsa_bands base="current" />
+     </rf_band_list>
+ 
+     <rf_band_list ns="global" name="restrictions:rf_bands_roam">
        <gw_bands  base="current" />
        <lte_bands base="current" />
        <tds_bands base="none" />
@@ -73,3 +76,16 @@
 +  <nr5g_sa_bands> 0-255 </nr5g_sa_bands>
    <nr5g_nsa_bands> 0-511 </nr5g_nsa_bands>  
  </hw_bands_filter>
+--- stock/policyman/lte_feature_restrictions.xml
++++ patched/policyman/lte_feature_restrictions.xml
+@@ -9,7 +9,7 @@
+ >
+ 
+ <lte_feature name="NR_DSS">
+- <not> <true /> </not>
++ <true />
+ </lte_feature>
+ 
+-</policy>
+\ No newline at end of file
++</policy>

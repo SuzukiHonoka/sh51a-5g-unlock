@@ -173,6 +173,7 @@ adb reboot
   - Post-reboot (without root), `ImsManager` reports **`voNrAvailable = true`** and sends `CapabilityPair{mCapability=1, radioTech=3}`.
   - `QImsService` + SDX55M confirm **`REQUEST_SET_SERVICE_STATUS [1 0 1, 1 3 1, 4 0 1, 1 1 0, 2 0 0]`** (`1 3 1` = VoNR enabled), with `DEFAULT IMS` PDN up on `NR_SA` (`mVopsSupport = 1`) and IMS registered (`registered = 1`, `status = 2`).
   - **Voice calls confirmed working while locked to `NR-ONLY` mode** (proving genuine VoNR without EPS fallback to LTE).
+- **Over-the-air `UECapabilityInformation` (`0xB821`) & Serving Cell (`0xB823`) verified** (see [dumps/ue_capability_nr_decoded.txt](dumps/ue_capability_nr_decoded.txt)): Confirmed active **100 MHz DL / 100 MHz UL** (`kHz30` SCS), **`fourLayers` (4×4 MIMO)**, **`qam256` DL**, **`powerClass-v1530: pc2` (26 dBm HPUE, `maxUplinkDutyCycle-PC2-FR1: n100`)** on `n78` & `n77`, and **`voiceOverNR: supported`** advertised over the air.
 - **Full QD95 Sub-6 bands, LTE B42 & `NR_DSS` unlocked:** Post-reboot `rat_mask` verified `SA = ['n77', 'n78', 'n79']` (`0x70`), `NSA = ['n77', 'n78', 'n79']` (`0x70`), LTE `B42` bit 41 enabled (`0x000003e0081f18df`), Japan `n79` NSA exclusion removed, and `NR_DSS` enabled.
 - **Multi-carrier CA, VoLTE/Ut, ZUC & low-latency persisted:** Post-reboot EFS readback confirmed `nr5g_full_voice_support = 01`, `qp_ims_xcap_common_config = '3gnet'`, `lte_nas_ue_sec_capability` (`EEA3/ZUC = True`, `EIA3/ZUC = True`), `low_latency_capability = ffffffff`, `ds_lowlatency_capability.txt`, CU/CMCC/CT + open-fallback `lte_feature_ca.xml`, `pref_freq_list` (NR & LTE), `lte_ml1_l2nr_search_optimization` (`0101`), and wildcard `PC2_WHITELIST.xml`.
 - **Privacy-preserving A-GPS & GNSS LPP=3 persisted:** Post-reboot `mPersistentOverrideConfigs` retains `gps.supl_host = supl.grapheneos.org`, `gps.supl_port = 7275`, `gps.lpp_profile = 3`; `persist.sys.gps.lpp` automatically updates to **`3`** at boot and keeps modem EFS `/nv/item_files/gps/cgps/sm/gnss_lpp_enable = 0x03` across reboots.
@@ -184,7 +185,10 @@ adb reboot
 - **Indoor coverage & TX power:** High-mid-band `n78` (3.5 GHz) needs decent signal (near windows/outdoors). HPUE Power Class 2 in `PC2_WHITELIST.xml` only applies to LTE Band 41; raw `rfnv` / SAR TX power tables are intentionally left untouched.
 - **CarrierConfig overrides are per-SIM (`subId` / ICCID + carrier ID):** If you switch to a different SIM card later, re-run `./scripts/apply_carrier_config.sh apply` once for that SIM's `subId`.
 - **If a Docomo SIM is inserted later:** Activating the Docomo MBN sets `/nv/item_files/modem/mmode/nr5g_disable_mode = 0x01` (disabling SA). Switching back to a non-Docomo SIM restores `ROW`, or `nr5g_disable_mode` can be checked via `inspect`.
-- **Unmodified experimental candidates:** NR5G Antenna-Switching Diversity (`/nv/item_files/mcs/trm/ant_div_switch_master`) and `/nv/item_files/modem/nr5g/RRC/cap_limit_bw` are intentionally left at stock defaults pending controlled RF / `UECapabilityInformation` measurements.
+- **Tested & intentionally left at stock (do not change):**
+  - **`/nv/item_files/modem/nr5g/RRC/cap_limit_bw` (NV 50151):** Live `UECapabilityInformation` confirms `0x00000800` on `n77/n78/n79` is **not** capping bandwidth below 100 MHz (full `mhz100` DL/UL already active).
+  - **`/nv/item_files/modem/nr5g/RRC/cap_control_nr_t_plus_t_band_combos`:** Even though China Unicom's tower requests 2CC `n78` (`maxCarriersRequestedDL = 2`), Rel-15 SDX55M hardware only supports 1CC Sub-6 5G SA (2CC Sub-6 SA CA started on SDX60); this NV only affects TDD LTE + TDD NR EN-DC.
+  - **NR `ASDiv` (`/nv/item_files/mcs/trm/ant_div_switch_master`, NV 73971):** Controlled A → B → A testing (see [dumps/nr_asdiv_ab_test.txt](dumps/nr_asdiv_ab_test.txt)) showed that flipping `Master_NV_NR5G` / `Master_NV_NR5G_NSA` from stock `0x02` (`DISABLE`) to `0x01` (`ENABLE`) degraded connected `0xB97F` Rx0 by ~4.1 dB with 8.1 dB jitter and worsened Android `ssRsrp`/`ssRsrq` (`-112 dBm / -13 dB` vs `-100 dBm / -11 dB` baseline; recovered on revert). Keep stock `02 02`.
 
 ---
 
@@ -203,6 +207,8 @@ sh51a-5g-unlock/
     ├── rf_card_bands.txt                  # QD95 (2402_0_0.mbn) NR5G & LTE hardware band paths
     ├── rat_mask_before_after.txt          # Live rat_mask & band bitmask comparison (MCC 460)
     ├── vonr_carrier_config_before_after.txt # Sanitized VoNR, CarrierConfig, GNSS LPP & inspect dump
+    ├── ue_capability_nr_decoded.txt       # Decoded OTA 0xB821 UECapabilityInformation & 0xB823 Serving Cell
+    ├── nr_asdiv_ab_test.txt               # Controlled NV 73971 NR ASDiv A->B->A test results
     ├── policyman_unlock.diff              # Unified diff applied to carrier_policy, restrictions, hw filter & NR_DSS
     ├── stock_policyman/             # Generic stock /policyman/*.xml files from EFS
     └── patched_policyman/           # Patched carrier_policy, restrictions, hw filter & lte_feature_restrictions XMLs

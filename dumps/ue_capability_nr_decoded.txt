@@ -1,0 +1,56 @@
+# SH-51A (S3290 / SDX55M) Live Over-the-Air NR5G UECapabilityInformation & Serving Cell Dump
+# Captured via Qualcomm Diag (0xB821 NR5G RRC OTA, 0xB823 Serving Cell Info) after 5G + VoNR unlock.
+# Decoded with 3GPP TS 38.331 ASN.1 UPER (pycrate_asn1dir.RRCNR).
+# Sanitized for public release (all PCI, TAC, NCI, ICCID, IMSI, IMEI, serials, and IP addresses stripped).
+
+## 1. Live Serving Cell Info (Diag 0xB823, ver=4)
+- Band         : n78
+- NR-ARFCN     : 627264 (3408.96 MHz)
+- DL Bandwidth : 100 MHz
+- UL Bandwidth : 100 MHz
+
+## 2. Network Request: DL-DCCH UECapabilityEnquiry (0xB821, 41B)
+- Requested RATs: ['nr', 'eutra']
+- capabilityRequestFilter (UE-CapabilityRequestFilterNR):
+    bandNR: 78 -> maxCarriersRequestedDL: 2, maxCarriersRequestedUL: 2
+    bandNR: 77 -> maxCarriersRequestedDL: 1, maxCarriersRequestedUL: 1
+    bandNR: 1, 5, 8, 80, 81, 82, 83, 84, 86 -> maxCarriersRequestedDL: 1, maxCarriersRequestedUL: 1
+    srs-SwitchingTimeRequest: true
+
+## 3. Handset Reply: UL-DCCH UECapabilityInformation -> UE-NR-Capability (0xB821, 285B)
+- accessStratumRelease: rel15
+
+### Feature Sets
+- Downlink per-CC:
+    supportedBandwidthDL         : fr1 / mhz100
+    supportedSubcarrierSpacingDL : kHz30
+    maxNumberMIMO-LayersPDSCH    : fourLayers (4x4 MIMO)
+    supportedModulationOrderDL   : qam256
+- Uplink per-CC:
+    supportedBandwidthUL         : fr1 / mhz100
+    supportedSubcarrierSpacingUL : kHz30
+    maxNumberMIMO-LayersCB-PUSCH : oneLayer (1T4R)
+    supportedModulationOrderUL   : qam64 (pusch-256QAM: absent)
+
+### Supported Band List NR (rf-Parameters.supportedBandListNR)
+- bandNR: 77 -> ue-PowerClass: pc3, maxUplinkDutyCycle-PC2-FR1: n100, pusch-256QAM: None
+- bandNR: 78 -> ue-PowerClass: pc3, maxUplinkDutyCycle-PC2-FR1: n100, pusch-256QAM: None
+- bandNR: 79 -> ue-PowerClass: pc3, maxUplinkDutyCycle-PC2-FR1: n100, pusch-256QAM: None
+
+### Supported Band Combination List (rf-Parameters.supportedBandCombinationList)
+- Combo 0: [nr bandNR=78, ca-BandwidthClassDL-NR=a, ca-BandwidthClassUL-NR=a], powerClass-v1530=pc2 (26 dBm HPUE)
+- Combo 1: [nr bandNR=77, ca-BandwidthClassDL-NR=a, ca-BandwidthClassUL-NR=a], powerClass-v1530=pc2 (26 dBm HPUE)
+
+### Non-Critical Extensions (VoNR OTA Proof)
+- inactiveState: supported
+- ims-Parameters.ims-ParametersFRX-Diff.voiceOverNR: supported
+
+## 4. Technical Takeaways
+- /nv/item_files/modem/nr5g/RRC/cap_limit_bw (NV 50151, 0x00000800 on n77/n78/n79):
+    NOT capping bandwidth below 100 MHz — handset already advertises and operates at full 100 MHz DL/UL.
+    Leave untouched.
+- /nv/item_files/modem/nr5g/RRC/cap_control_nr_t_plus_t_band_combos:
+    Although the base station requested 2CC n78 (maxCarriersRequestedDL=2), Rel-15 SDX55M hardware
+    only supports 1CC Sub-6 5G SA (2CC Sub-6 SA CA arrived in SDX60). On SDX55M this NV only pertains
+    to TDD LTE + TDD NR EN-DC. Leave untouched for 5G SA.
+- NR HPUE Power Class 2 (26 dBm, 100% max UL duty cycle) is already advertised natively on n78 & n77.

@@ -1,0 +1,53 @@
+# SH-51A (S3290 / Banagher_QD95) Controlled NR ASDiv (NV 73971) A -> B -> A Test
+# Target EFS items:
+#   /nv/item_files/mcs/trm/ant_div_switch_master
+#   /nv/item_files/mcs/trm/ant_div_switch_master_Subscription01
+# Sanitized for public release (no device serials, IMEI, IMSI, ICCID, cell IDs, or IP addresses).
+
+## 1. NV 73971 (ant_div_switch_master, Version 2, 14 bytes) Schema & Stock Value
+Stock SH-51A bytes: 02 00 00 00 00 00 00 02 02 02 00 00 00 00
+
+  Offset  Field               Stock  Enum (0=DO NOT CARE, 1=ENABLE, 2=DISABLE)
+  ------  ------------------  -----  -----------------------------------------
+  0       Version             0x02   Version 2
+  1       Master_NV_1X        0x00   DO NOT CARE
+  2       Master_NV_HDR       0x00   DO NOT CARE
+  3       Master_NV_GSM       0x00   DO NOT CARE
+  4       Master_NV_WCDMA     0x00   DO NOT CARE
+  5       Master_NV_TDSCDMA   0x00   DO NOT CARE
+  6       Master_NV_LTE       0x00   DO NOT CARE (follows per-RAT LTE NV)
+  7       Master_NV_WLAN      0x02   DISABLE
+  8       Master_NV_NR5G      0x02   DISABLE
+  9       Master_NV_NR5G_NSA  0x02   DISABLE
+  10..13  reserved[4]         00..00 Reserved
+
+Test B value written (with backup & EFS sync, then clean reboot):
+  02 00 00 00 00 00 00 02 01 01 00 00 00 00   (bytes 8 & 9 -> 0x01 ENABLE)
+
+## 2. Stationary A -> B -> A Results (NR_SA, Band n78, NR-ARFCN 627264)
+
+### Phase A1 — Stock Baseline (bytes 8..9 = 02 02, DISABLE)
+- Android telephony.registry (6s stationary avg):
+    ssRsrp = -100.0 dBm, ssRsrq = -11.0 dB, ssSinr = +19.0 dB, level = 4
+- Diag 0xB97F (NR5G ML1 Serving Cell Meas, 67 valid connected samples):
+    Rx0: min = -100.45 dBm, avg = -98.05 dBm, max = -96.73 dBm  (3.72 dB spread)
+    Rx1: min = -101.65 dBm, avg = -100.23 dBm, max = -98.91 dBm
+
+### Phase B — NR ASDiv Enabled (bytes 8..9 = 01 01, ENABLE, post-reboot)
+- Modem stability: No crashes / SSR; TRM log 0x18E8 active (178 packets / 5s).
+- Android telephony.registry (8s stationary + post-ping):
+    ssRsrp = -112.0 dBm, ssRsrq = -13.0 dB, ssSinr = +8.0 dB, level = 3
+    (Delta vs A1: -12 dB RSRP, -11 dB SINR)
+- Diag 0xB97F (20 valid connected samples):
+    Rx0: min = -107.17 dBm, avg = -102.11 dBm, max = -99.07 dBm  (8.10 dB jitter, -4.06 dB avg vs A1)
+    Rx1: min = -100.95 dBm, avg = -98.97 dBm,  max = -96.58 dBm  (chain dominance inverted)
+
+### Phase A2 — Reverted to Stock Backup (bytes 8..9 = 02 02, DISABLE, post-reboot, SELinux Enforcing)
+- Android telephony.registry (5s stationary):
+    ssRsrp = -107.0 dBm, ssRsrq = -6.0 dB, ssSinr = +8.0 dB, level = 4
+    (Immediate recovery vs Phase B: +5 dB RSRP, +7 dB RSRQ, back to level 4)
+
+## 3. Verdict
+DO NOT enable NR ASDiv on SH-51A (Banagher_QD95).
+Enabling Master_NV_NR5G / Master_NV_NR5G_NSA degraded connected Rx0 average by ~4.1 dB with
+>2x higher jitter and reduced reported ssRsrp/ssRsrq. Keep stock 02 02 (DISABLE).
